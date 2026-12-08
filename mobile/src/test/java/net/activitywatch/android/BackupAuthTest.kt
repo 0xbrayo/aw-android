@@ -26,19 +26,30 @@ class BackupAuthTest {
     fun backupRulesExcludeTheApiKeyAndItsAtomicWriteTemporary() {
         for (resource in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
             val parser = context.resources.getXml(resource)
-            val excludes = mutableListOf<String>()
+            val sections = if (resource == R.xml.backup_rules) {
+                listOf("full-backup-content")
+            } else {
+                listOf("cloud-backup", "device-transfer")
+            }
+            val excludes = sections.associateWith { mutableListOf<String>() }
+            var section: String? = null
             parser.use {
                 while (it.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-                    if (it.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && it.name == "exclude" &&
-                        it.getAttributeValue(null, "domain") == "file") {
-                        excludes.add(it.getAttributeValue(null, "path"))
+                    if (it.eventType == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                        if (it.name in sections) section = it.name
+                        if (it.name == "exclude" && it.getAttributeValue(null, "domain") == "file") {
+                            excludes[section]?.add(it.getAttributeValue(null, "path"))
+                        }
+                    } else if (it.eventType == org.xmlpull.v1.XmlPullParser.END_TAG && it.name == section) {
+                        section = null
                     }
                 }
             }
-            val copies = if (resource == R.xml.backup_rules) 1 else 2
-            assertEquals(copies, excludes.count { it == "device_id" })
-            assertEquals(copies, excludes.count { it == "config.toml" })
-            assertEquals(copies, excludes.count { it == "config.toml.tmp" })
+            for ((name, paths) in excludes) {
+                for (path in listOf("device_id", "config.toml", "config.toml.tmp")) {
+                    assertEquals("$name must exclude $path exactly once", 1, paths.count { it == path })
+                }
+            }
         }
     }
 
